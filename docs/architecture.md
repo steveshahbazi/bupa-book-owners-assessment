@@ -14,7 +14,7 @@ flowchart LR
     Infrastructure["Infrastructure<br/>BookOwnerClient"]
     Bupa["Bupa book owners API"]
 
-    Browser -->|"GET /api/v1/books"| Proxy
+    Browser -->|"GET /api/v1/books/catalogue"| Proxy
     Proxy --> Api
     Api -->|"invokes catalog use case"| Application
     Application -->|"classifies and sorts"| Domain
@@ -37,23 +37,33 @@ sequenceDiagram
     participant Client as BookOwnerClient
     participant Bupa as Bupa API
 
-    Visitor->>React: Open catalogue or select a filter
-    React->>Hook: Set selected filter
-    Hook->>Fetch: getBooks(hardcoverOnly, AbortSignal)
-    Fetch->>API: GET /api/v1/books?hardcoverOnly=...
-    API->>Catalog: GetCatalogAsync(filter, cancellationToken)
+    Visitor->>React: Open catalogue or request a refresh
+    React->>Hook: Load or refresh snapshot
+    Hook->>Fetch: getBookCatalogueSnapshot(AbortSignal)
+    Fetch->>API: GET /api/v1/books/catalogue
+    API->>Catalog: GetCatalogSnapshotAsync(cancellationToken)
     Catalog->>Client: GetBookOwnersAsync(cancellationToken)
     Client->>Bupa: HTTPS GET /api/v1/bookowners
     Bupa-->>Client: Owners and books JSON
     Client-->>Catalog: Validated and mapped domain owners
-    Catalog-->>API: Sorted adults and children title groups
-    API-->>Fetch: 200 JSON response DTO
-    Fetch-->>Hook: Validated BookCatalog
-    Hook-->>React: Current catalogue and loading state
-    React-->>Visitor: Groups, counts, and selected filter
+    Catalog-->>API: All-books and hardcover views from the same owners
+    API-->>Fetch: 200 snapshot response DTO
+    Fetch-->>Hook: Validated BookCatalogSnapshot
+    Hook-->>React: Replace the complete in-memory snapshot
+    React-->>Visitor: Selected groups, counts, and filter state
+    Visitor->>React: Select Get Books or Hardcover only
+    React->>Hook: Change selected view
+    Hook-->>React: Derive view from the loaded snapshot
+    React-->>Visitor: Update headings and groups without a request
 ```
 
-If a new filter is selected before the previous request completes, the hook aborts the obsolete request and only applies a result that matches the current request identifier.
+Selecting either filter never requests the API. A normal page load performs one active snapshot request, and the explicit refresh action performs another. The hook keeps a request identifier and `AbortController`; cleanup cancels work and late results from an obsolete request are ignored. React StrictMode can replay effects in development: an initial request may be started and then aborted, and only the active result is applied. Concurrent refresh attempts are ignored while a request is active.
+
+## Snapshot consistency and freshness
+
+`GET /api/v1/books/catalogue` calls `IBookOwnerClient` once per snapshot operation, then uses the existing age classification, flattening, filtering, and sorting rules to create both `allBooks` and `hardcoverBooks`. The response contains no owner records. Duplicate entries are preserved in both views; each hardcover entry corresponds to an entry in the all-books view.
+
+The browser stores the last successful snapshot in memory. Filter changes switch views immediately, reduce network traffic, and cannot mix results from separate upstream responses. Initial load shows all books. Freshness is user-controlled: a successful explicit refresh atomically replaces both views, while a failed refresh retains the last complete snapshot. There is no background polling or server-side cache. The existing `GET /api/v1/books?hardcoverOnly=...` endpoint remains available for compatibility, but the frontend uses the snapshot endpoint.
 
 ## Dependency direction
 
@@ -84,24 +94,24 @@ The arrows above indicate compile-time references; runtime calls proceed through
 
 ## Request lifecycle
 
-1. The React `useBooks` hook starts with `hardcoverOnly=false`, so the initial request loads all titles.
-2. The Fetch-based service calls the relative endpoint `/api/v1/books?hardcoverOnly=true|false`, validates the JSON response shape, and translates HTTP/network errors into safe user-facing messages.
-3. Vite or Nginx forwards the request to the API. ASP.NET Core binds the optional Boolean query parameter (default `false`) and propagates the request cancellation token.
-4. `BooksController` calls `IBookCatalogService`. `BookCatalogService` requests owners from `IBookOwnerClient`.
-5. The typed infrastructure client uses validated `BookOwnerApi` configuration to call Bupa. It deserializes external DTOs, rejects missing required fields and negative ages, then maps values to immutable domain models.
-6. The application service classifies owners aged 18 or above as adults and owners aged 0-17 as children. It flattens each group's books, optionally filters `Hardcover` case-insensitively, preserves duplicates, and sorts titles using a deterministic case-insensitive comparer.
-7. The API maps the result to an explicit response DTO with `adults` and `children` arrays. React renders the groups and changes their headings based on the selected filter.
+1. The React `useBooks` hook starts with the all-books view selected and requests a complete snapshot.
+2. The Fetch-based service calls the relative endpoint `/api/v1/books/catalogue`, validates both nested group shapes, and translates HTTP/network errors into safe user-facing messages.
+3. Vite or Nginx forwards the request to ASP.NET Core. The controller propagates the request cancellation token to `IBookCatalogService`.
+4. `BookCatalogService` invokes `IBookOwnerClient` once. The typed infrastructure client uses validated `BookOwnerApi` configuration to call Bupa, deserializes external DTOs, rejects missing required fields and negative ages, then maps values to immutable domain models.
+5. The application service classifies owners aged 18 or above as adults and owners aged 0-17 as children. From the same owner collection it flattens each group's books, filters `Hardcover` case-insensitively for the second view, preserves duplicates, and sorts titles with a deterministic case-insensitive comparer.
+6. The API maps both results to explicit response DTOs. React validates the response and atomically stores the snapshot.
+7. React selects `allBooks` or `hardcoverBooks` locally. It updates group headings, counts, and titles together without another request. On explicit refresh, the previous snapshot stays visible until a complete replacement succeeds.
 
 ## Failure handling
 
-| Failure                                                   | API behavior                                                                  | Frontend behavior                                            |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Invalid Boolean query value                               | 400 ProblemDetails                                                            | Not applicable to the normal controls                        |
-| Upstream HTTP/network error or invalid upstream JSON/data | 502 ProblemDetails with a safe, generic detail                                | Displays a friendly error and retry button                   |
-| Upstream timeout                                          | 504 ProblemDetails                                                            | Displays a temporary-unavailability message and retry button |
-| Caller aborts a request                                   | Cancellation is handled separately; it is not reported as an upstream timeout | Obsolete requests are ignored                                |
-| Empty upstream array or no matching titles                | 200 with empty arrays                                                         | Shows both groups with meaningful empty states               |
+| Failure                                                   | API behavior                                           | Frontend behavior                                                                                          |
+| --------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Invalid Boolean query value on the compatibility endpoint | 400 ProblemDetails                                     | Not applicable to the snapshot controls                                                                   |
+| Upstream HTTP/network error or invalid upstream JSON/data | 502 ProblemDetails with a safe, generic detail         | On initial load, show an error and Retry without results; on refresh, retain the previous snapshot and explain it. |
+| Upstream timeout                                          | 504 ProblemDetails                                     | Same initial-load versus refresh-failure behavior as above.                                               |
+| Caller aborts a request                                   | Cancellation is not reported as an upstream timeout   | Ignore aborted/obsolete completion; preserve existing snapshot.                                           |
+| Empty upstream array or no matching titles                | 200 with valid empty arrays in both views              | Show both groups with meaningful empty states; do not treat empty as a failure.                           |
 
-The HTTP resilience handler has a bounded retry policy for transient GET failures, a five-second attempt timeout, and a 15-second total request timeout. The `HttpClient` timeout is disabled so that the resilience handler owns the timeout budget. Upstream response bodies and owner details are not included in API error responses or structured logs.
+The HTTP resilience handler has a bounded retry policy for transient GET failures, a five-second attempt timeout, and a 15-second total request timeout. The `HttpClient` timeout is disabled so that the resilience handler owns the timeout budget. The policy was not changed for snapshot support. Upstream response bodies and owner details are not included in API error responses or structured logs.
 
-`GET /health` reports API liveness only; it deliberately does not make an upstream request. Automated tests use fake clients, synthetic data, and Playwright route interception, so they do not depend on Bupa availability.
+`GET /health` reports API liveness only; it deliberately does not make an upstream request. Automated tests use fake clients, synthetic data, and Playwright route interception, so they do not depend on Bupa availability. The live probes and their aggregate findings are recorded in the README's **Confirmed live API observations** section; the observations are limited and do not predict future upstream behavior.

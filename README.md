@@ -57,7 +57,7 @@ flowchart LR
     Infra["Infrastructure - typed HttpClient"]
     Bupa["Bupa book owners API"]
 
-    Browser -->|"GET /api/v1/books"| Api
+    Browser -->|"GET /api/v1/books/catalogue"| Api
     Api --> App
     App -->|"uses domain rules"| Domain
     App -. "IBookOwnerClient abstraction" .-> Infra
@@ -151,28 +151,35 @@ In PowerShell, set `$env:FRONTEND_PORT` and `$env:BUPA_API_BASE_URL` before runn
 
 ## API
 
-| Method and path                         | Description                                                               |
-| --------------------------------------- | ------------------------------------------------------------------------- |
-| `GET /api/v1/books?hardcoverOnly=false` | Get all titles grouped by owner age. `hardcoverOnly` defaults to `false`. |
-| `GET /api/v1/books?hardcoverOnly=true`  | Get only hardcover titles, still grouped by owner age.                    |
-| `GET /health`                           | API liveness status; does not probe Bupa.                                 |
+| Method and path                         | Description                                                                                               |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/books/catalogue`           | Get all-book and hardcover-only views from one upstream catalogue response.                              |
+| `GET /api/v1/books?hardcoverOnly=false` | Compatibility endpoint for all titles grouped by owner age.                                              |
+| `GET /api/v1/books?hardcoverOnly=true`  | Compatibility endpoint for hardcover titles grouped by owner age.                                       |
+| `GET /health`                           | API liveness status; does not probe Bupa.                                                                 |
 
 For local development, the API base address is `http://localhost:5172`.
 
 ```sh
-curl "http://localhost:5172/api/v1/books?hardcoverOnly=false"
+curl "http://localhost:5172/api/v1/books/catalogue"
 ```
 
 The response contains title arrays only. The values below are placeholders illustrating the contract, not production catalogue data:
 
 ```json
 {
+  "allBooks": {
     "adults": ["<adult title>"],
     "children": ["<child title>"]
+  },
+  "hardcoverBooks": {
+    "adults": [],
+    "children": ["<child hardcover title>"]
+  }
 }
 ```
 
-An empty catalogue returns HTTP 200 with both arrays empty. Invalid query values return 400, upstream or invalid-response failures return 502, and upstream timeouts return 504. Error responses use ProblemDetails without exposing upstream response bodies.
+The title values above are contract placeholders, not production catalogue data. Each view always includes both groups; empty groups are valid arrays. Invalid query values on the compatibility endpoint return 400, upstream or invalid-response failures return 502, and upstream timeouts return 504. Error responses use ProblemDetails without exposing upstream response bodies.
 
 ## Configuration reference
 
@@ -228,11 +235,13 @@ Results below were measured locally on 2026-12-03; they are not a claim that the
 
 | Suite                           | Result                              | Measured coverage                                                |
 | ------------------------------- | ----------------------------------- | ---------------------------------------------------------------- |
-| .NET unit and integration tests | 43 passed (17 unit, 26 integration) | 74.5% lines, 59.0% branches                                      |
-| Vitest                          | 14 passed                           | 88.46% lines, 74.07% branches, 88.88% statements, 100% functions |
-| Playwright                      | 6 passed                            | Not applicable                                                   |
+| .NET unit and integration tests | 51 passed (21 unit, 30 integration) | 76.7% lines, 61.1% branches                                      |
+| Vitest                          | 15 passed                           | 89.47% lines, 83.01% branches, 89.79% statements, 100% functions |
+| Playwright                      | 10 passed                           | Not applicable                                                   |
 
-Coverage is a snapshot of the measured test run and can change with source, SDK, and instrumentation updates. The current [CI workflow](.github/workflows/ci.yml) publishes test and coverage artifacts and builds both container images. It has not been verified on GitHub in this update.
+Coverage is a snapshot of the measured test run and can change with source, SDK, and instrumentation updates. The [CI workflow](.github/workflows/ci.yml) publishes test and coverage artifacts and builds both container images; the table above reports local results only.
+
+Docker Compose configuration validation passed with `docker compose config --quiet`. The image build and container smoke tests could not run in this environment because the Docker CLI could not connect to the Docker Desktop Linux engine; no container verification is claimed.
 
 ## Accessibility
 
@@ -246,7 +255,22 @@ Coverage is a snapshot of the measured test run and can change with source, SDK,
 
 The typed .NET HTTP client validates upstream data and maps it to domain models. A bounded resilience handler retries transient GET failures with attempt and total-request timeouts. The API returns stable ProblemDetails for upstream failures and timeouts, while the React client validates response shapes, handles network failures, and offers retry without displaying raw exception details. Request cancellation is propagated and treated separately from upstream timeouts.
 
-The frontend cancels obsolete requests when filters change, preventing stale results from replacing a newer selection. Empty results are rendered as valid empty groups rather than treated as errors.
+The frontend requests a complete snapshot on initial load. Filter changes select the corresponding view already in memory and make no network request. An explicit **Refresh books** action requests a fresh snapshot; both views are replaced atomically only after that request succeeds. If the first load fails, the app shows an accessible error and Retry action without inventing results. If a refresh fails, the last successful snapshot remains visible with a clear stale-results message, and the user can keep switching filters or retry. Repeated refreshes while one is active are coalesced, and aborted or obsolete completions are ignored. Empty results are valid and rendered as empty groups.
+
+### Confirmed live API observations
+
+These are observations from a small number of time-spaced probes on 2026-12-03, not guarantees about Bupa's future data or availability. Only aggregate counts and status/duration were recorded; raw owner details and titles were not saved or committed.
+
+| Probe | HTTP status | Duration | Aggregate result |
+| ----- | ----------- | -------- | ---------------- |
+| Direct Bupa response 1 | 200 | 188 ms | 5 owners; 10 books (6 adult, 4 child); hardcovers (4 adult, 2 child). |
+| Direct Bupa response 2 | 200 | 107 ms | Body was not a valid owner array. |
+| Direct Bupa response 3 | 200 | 102 ms | 2 child owners; 3 books (0 adult, 3 child); hardcovers (0 adult, 2 child). |
+| Local API, all-books request | 502 | 1.796 s | Invalid upstream response was rejected. |
+| Local API, hardcover request | 200 | 31 ms | 4 adult and 2 child titles. |
+| Local API, all-books request | 200 | 47 ms | 6 adult and 4 child titles. |
+
+The local development log buffer also contained successful responses for both five-owner and two-owner datasets, plus invalid JSON/data responses. It contained no observed upstream non-success status, timeout, or 429 during that limited sample. Browser inspection confirmed that the earlier filter-driven UI made new requests on filter selection and that React StrictMode aborted an initial development request during effect replay. These observations confirm that the upstream can return both changing valid datasets and malformed HTTP 200 responses; they do not establish an upstream rate limit or timeout as the cause. The new snapshot endpoint keeps both displayed views internally consistent for each successful response, while an explicit refresh is needed to observe later upstream changes.
 
 ## Security considerations
 

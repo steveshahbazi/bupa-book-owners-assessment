@@ -20,6 +20,12 @@ This is deliberately lightweight: direct interfaces and dependency injection are
 
 Age classification, flattening, filtering, and sorting are shared behavior for the endpoint and are easier to test in one place. Returning already-grouped title arrays keeps the browser response small and prevents the UI from becoming another source of business-rule drift. The frontend receives neither owner records nor upstream DTOs.
 
+## Why filters use a catalogue snapshot
+
+The browser initially requests `GET /api/v1/books/catalogue`. The application calls the upstream client once for that snapshot and derives both the all-books and hardcover-only views from the same owner collection, reusing the existing server-side rules. This prevents the two displayed views from reflecting separate upstream responses. It also removes a request for every filter switch: React changes the selected view and headings locally, immediately.
+
+The trade-off is freshness. The in-memory snapshot represents the last successful load, not a live feed. Users can request an explicit refresh; the frontend replaces both views together only when the complete request succeeds. If refresh fails, it keeps the last good snapshot and explains that older results are being shown. The frontend does not poll automatically, and the backend does not cache upstream responses.
+
 ## Why there is no database
 
 The feature is read-only and the external Bupa API is the source of truth. No write, historical reporting, or offline requirement has been established. Persisting a second copy would introduce synchronization, ownership, retention, and freshness decisions without solving a current need.
@@ -38,7 +44,11 @@ Unit and integration tests use deterministic fakes, and browser tests intercept 
 
 ## Why caching is not initially implemented
 
-No freshness, staleness, or cache invalidation policy has been agreed. Caching could make the displayed catalogue stale and could hide upstream recovery or failure. If traffic or upstream limits require caching, first define an acceptable time-to-live, invalidation behavior, and whether both filter variants share the same cached source data.
+The browser keeps one successful snapshot in memory for the current page so filter changes are immediate; this is UI state, not a shared or server-side cache. Each explicit refresh gets a new upstream snapshot. No cross-user freshness, staleness, or invalidation policy has been agreed. A server-side cache could make results stale or hide upstream recovery/failure. If traffic or upstream limits require one, first agree a freshness interval and ensure both views always derive from the same cached source data.
+
+## Confirmed upstream observations
+
+A small set of direct probes on 2026-12-03 included changing valid owner/book counts and an HTTP 200 response that was not a valid owner array. Local requests correspondingly returned both successful grouped results and a safe 502 for invalid upstream data. No timeout, upstream non-success status, or 429 was observed in that limited sample. This confirms data variation and malformed-success responses as observed conditions; it does not prove a rate-limit or timeout cause. Aggregate status, duration, and counts are listed in the README. No raw owner data or titles were recorded.
 
 ## Assumptions
 
