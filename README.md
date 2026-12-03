@@ -1,7 +1,40 @@
 # Bupa Australia Coding Challenge
 
-A production-quality implementation of the Bupa Australia Coding Challenge. The application will retrieve books and their owners from the supplied API, group books according to owner age, and present the results in a responsive, accessible interface.
+A .NET 10 API and React application that displays books grouped by their owners' age, with an optional hardcover-only filter.
 
-The planned stack is an ASP.NET Core Web API on .NET 10 and a React, TypeScript, and Vite frontend, with automated testing, Docker, and GitHub Actions.
+## Run with Docker Compose
 
-This repository initialization establishes engineering standards and project configuration only. Application functionality has not yet been implemented.
+Requirements: Docker Engine or Docker Desktop with the Compose plugin.
+
+```sh
+docker compose up --build
+```
+
+Open [http://localhost:8080](http://localhost:8080). The frontend is served by Nginx and proxies `/api/` requests to the backend over the private Compose network. Only the frontend port is published to the host.
+
+Configure the published frontend port and Bupa API base URL with environment variables:
+
+```sh
+FRONTEND_PORT=3000 BUPA_API_BASE_URL=https://digitalcodingtest.bupa.com.au/ docker compose up --build
+```
+
+On PowerShell, set `$env:FRONTEND_PORT` and `$env:BUPA_API_BASE_URL` before running Compose.
+
+## Frontend checks
+
+From `frontend/`:
+
+```sh
+npm ci
+npm run test
+npm run test:e2e
+npm run lint
+npm run typecheck
+npm run build
+```
+
+Install the Playwright browser before running the end-to-end suite for the first time:
+
+```sh
+npx playwright install chromium
+```
