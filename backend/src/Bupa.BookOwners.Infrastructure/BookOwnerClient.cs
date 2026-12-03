@@ -7,6 +7,7 @@ using Bupa.BookOwners.Application;
 using Bupa.BookOwners.Domain;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly.Timeout;
 
 namespace Bupa.BookOwners.Infrastructure;
 
@@ -74,6 +75,13 @@ public sealed class BookOwnerClient(
                 stopwatch.ElapsedMilliseconds);
             throw;
         }
+        catch (TimeoutRejectedException exception)
+        {
+            logger.LogWarning(
+                "Bupa book owners request timed out after {DurationMilliseconds} ms.",
+                stopwatch.ElapsedMilliseconds);
+            throw new BookOwnerApiTimeoutException(exception);
+        }
         catch (HttpRequestException exception)
         {
             logger.LogError(
@@ -88,9 +96,7 @@ public sealed class BookOwnerClient(
             logger.LogWarning(
                 "Bupa book owners request timed out after {DurationMilliseconds} ms.",
                 stopwatch.ElapsedMilliseconds);
-            throw new BookOwnerApiException(
-                "The book owners service request timed out.",
-                innerException: exception);
+            throw new BookOwnerApiTimeoutException(exception);
         }
     }
 

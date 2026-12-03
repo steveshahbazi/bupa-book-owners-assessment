@@ -1,0 +1,13 @@
+@baseUrl = http://localhost:5172
+
+### Get all books grouped by owner age
+GET {{baseUrl}}/api/v1/books
+
+### Get hardcover books grouped by owner age
+GET {{baseUrl}}/api/v1/books?hardcoverOnly=true
+
+### Invalid hardcoverOnly query value
+GET {{baseUrl}}/api/v1/books?hardcoverOnly=invalid
+
+### Check API health
+GET {{baseUrl}}/health

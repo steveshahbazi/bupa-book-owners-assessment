@@ -1,5 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />
+    <PackageReference Include="Scalar.AspNetCore" Version="3.4.1" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Bupa.BookOwners.Application\Bupa.BookOwners.Application.csproj" />
     <ProjectReference Include="..\Bupa.BookOwners.Infrastructure\Bupa.BookOwners.Infrastructure.csproj" />
