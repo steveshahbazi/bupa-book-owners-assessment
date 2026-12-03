@@ -82,6 +82,85 @@ public sealed class BooksControllerTests
     }
 
     [Fact]
+    public async Task GetCatalogue_ReturnsBothViewsFromOneUpstreamRead()
+    {
+        var owners = new[]
+        {
+            Owner(18, Book("Shared", "Hardcover"), Book("Shared", "Paperback")),
+            Owner(17, Book("Child title", "Ebook"))
+        };
+        var fakeClient = new FakeBookOwnerClient(
+            _ => Task.FromResult<IReadOnlyList<BookOwner>>(owners));
+        using var factory = new TestApiFactory(fakeClient);
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books/catalogue");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var snapshot = await response.Content.ReadFromJsonAsync<BookCatalogSnapshotResponse>();
+        Assert.NotNull(snapshot);
+        Assert.Equal(["Shared", "Shared"], snapshot.AllBooks.Adults);
+        Assert.Equal(["Child title"], snapshot.AllBooks.Children);
+        Assert.Equal(["Shared"], snapshot.HardcoverBooks.Adults);
+        Assert.Empty(snapshot.HardcoverBooks.Children);
+        Assert.Equal(1, fakeClient.CallCount);
+    }
+
+    [Fact]
+    public async Task GetCatalogue_ReturnsEmptyGroupsForEmptyUpstreamCollection()
+    {
+        var fakeClient = new FakeBookOwnerClient(
+            _ => Task.FromResult<IReadOnlyList<BookOwner>>([]));
+        using var factory = new TestApiFactory(fakeClient);
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books/catalogue");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var snapshot = await response.Content.ReadFromJsonAsync<BookCatalogSnapshotResponse>();
+        Assert.NotNull(snapshot);
+        Assert.Empty(snapshot.AllBooks.Adults);
+        Assert.Empty(snapshot.AllBooks.Children);
+        Assert.Empty(snapshot.HardcoverBooks.Adults);
+        Assert.Empty(snapshot.HardcoverBooks.Children);
+        Assert.Equal(1, fakeClient.CallCount);
+    }
+
+    [Fact]
+    public async Task GetCatalogue_MapsUpstreamFailureToSafeBadGatewayProblemDetails()
+    {
+        var fakeClient = new FakeBookOwnerClient(
+            _ => Task.FromException<IReadOnlyList<BookOwner>>(
+                new BookOwnerApiException("Private upstream detail.")));
+        using var factory = new TestApiFactory(fakeClient);
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books/catalogue");
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(StatusCodes.Status502BadGateway, problem.Status);
+        Assert.DoesNotContain("Private upstream", problem.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetCatalogue_MapsUpstreamTimeoutToGatewayTimeoutProblemDetails()
+    {
+        var fakeClient = new FakeBookOwnerClient(
+            _ => Task.FromException<IReadOnlyList<BookOwner>>(new BookOwnerApiTimeoutException()));
+        using var factory = new TestApiFactory(fakeClient);
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books/catalogue");
+
+        Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(StatusCodes.Status504GatewayTimeout, problem.Status);
+    }
+
+    [Fact]
     public async Task GetBooks_DoesNotEnableCorsForTheDevelopmentOriginByDefault()
     {
         using var factory = CreateFactory();
@@ -188,6 +267,9 @@ public sealed class BooksControllerTests
         Assert.Equal(HttpStatusCode.OK, openApiResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, swaggerUiResponse.StatusCode);
         using var openApi = JsonDocument.Parse(await openApiResponse.Content.ReadAsStringAsync());
+        Assert.True(openApi.RootElement
+            .GetProperty("paths")
+            .TryGetProperty("/api/v1/books/catalogue", out _));
         var serverUrl = openApi.RootElement
             .GetProperty("servers")[0]
             .GetProperty("url")
@@ -230,7 +312,15 @@ public sealed class BooksControllerTests
         Func<CancellationToken, Task<IReadOnlyList<BookOwner>>> getOwnersAsync)
         : IBookOwnerClient
     {
+        public int CallCount { get; private set; }
+
         public Task<IReadOnlyList<BookOwner>> GetBookOwnersAsync(CancellationToken cancellationToken) =>
-            getOwnersAsync(cancellationToken);
+            InvokeAsync(cancellationToken);
+
+        private Task<IReadOnlyList<BookOwner>> InvokeAsync(CancellationToken cancellationToken)
+        {
+            CallCount++;
+            return getOwnersAsync(cancellationToken);
+        }
     }
 }

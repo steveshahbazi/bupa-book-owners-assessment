@@ -6,6 +6,9 @@ GET {{baseUrl}}/api/v1/books
 ### Get hardcover books grouped by owner age
 GET {{baseUrl}}/api/v1/books?hardcoverOnly=true
 
+### Get all and hardcover catalogue views from one upstream snapshot
+GET {{baseUrl}}/api/v1/books/catalogue
+
 ### Invalid hardcoverOnly query value
 GET {{baseUrl}}/api/v1/books?hardcoverOnly=invalid
 

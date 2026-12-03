@@ -98,6 +98,68 @@ public sealed class BookCatalogServiceTests
     }
 
     [Fact]
+    public async Task GetCatalogSnapshotAsync_UsesOneOwnerReadForBothViews()
+    {
+        var client = CreateClient(
+            Owner(18, Book("Shared", "Hardcover"), Book("Shared", "Paperback")),
+            Owner(17, Book("Child title", "Ebook")));
+        var service = new BookCatalogService(client);
+
+        var snapshot = await service.GetCatalogSnapshotAsync(CancellationToken.None);
+
+        Assert.Equal(1, client.CallCount);
+        Assert.Equal(["Shared", "Shared"], snapshot.AllBooks.Adults);
+        Assert.Equal(["Child title"], snapshot.AllBooks.Children);
+        Assert.Equal(["Shared"], snapshot.HardcoverBooks.Adults);
+        Assert.Empty(snapshot.HardcoverBooks.Children);
+    }
+
+    [Fact]
+    public async Task GetCatalogSnapshotAsync_HardcoverViewsPreserveDuplicateSubsetEntries()
+    {
+        var service = new BookCatalogService(CreateClient(
+            Owner(
+                18,
+                Book("Repeated", "Hardcover"),
+                Book("Repeated", "Hardcover"),
+                Book("Repeated", "Paperback"),
+                Book("Adult ebook", "Ebook")),
+            Owner(17, Book("Child hardcover", "Hardcover"), Book("Child ebook", "Ebook"))));
+
+        var snapshot = await service.GetCatalogSnapshotAsync(CancellationToken.None);
+
+        Assert.Equal(["Adult ebook", "Repeated", "Repeated", "Repeated"], snapshot.AllBooks.Adults);
+        Assert.Equal(["Repeated", "Repeated"], snapshot.HardcoverBooks.Adults);
+        Assert.Equal(["Child ebook", "Child hardcover"], snapshot.AllBooks.Children);
+        Assert.Equal(["Child hardcover"], snapshot.HardcoverBooks.Children);
+    }
+
+    [Fact]
+    public async Task GetCatalogSnapshotAsync_ReturnsEmptyViewsForEmptyOwnerCollection()
+    {
+        var service = new BookCatalogService(CreateClient());
+
+        var snapshot = await service.GetCatalogSnapshotAsync(CancellationToken.None);
+
+        Assert.Empty(snapshot.AllBooks.Adults);
+        Assert.Empty(snapshot.AllBooks.Children);
+        Assert.Empty(snapshot.HardcoverBooks.Adults);
+        Assert.Empty(snapshot.HardcoverBooks.Children);
+    }
+
+    [Fact]
+    public async Task GetCatalogSnapshotAsync_PropagatesCancellationTokenToClient()
+    {
+        using var cancellationSource = new CancellationTokenSource();
+        var client = CreateClient();
+        var service = new BookCatalogService(client);
+
+        await service.GetCatalogSnapshotAsync(cancellationSource.Token);
+
+        Assert.Equal(cancellationSource.Token, client.CancellationToken);
+    }
+
+    [Fact]
     public async Task GetCatalogAsync_ReturnsEmptyGroupsForEmptyOwnerCollection()
     {
         var service = new BookCatalogService(CreateClient());
@@ -196,10 +258,12 @@ public sealed class BookCatalogServiceTests
         : IBookOwnerClient
     {
         public CancellationToken CancellationToken { get; private set; }
+        public int CallCount { get; private set; }
 
         public Task<IReadOnlyList<BookOwner>> GetBookOwnersAsync(CancellationToken cancellationToken)
         {
             CancellationToken = cancellationToken;
+            CallCount++;
             return getBookOwnersAsync(cancellationToken);
         }
     }

@@ -10,14 +10,33 @@ public sealed class BookCatalogService(IBookOwnerClient bookOwnerClient) : IBook
         bool hardcoverOnly,
         CancellationToken cancellationToken)
     {
+        var owners = await GetOwnersAsync(cancellationToken);
+
+        return CreateCatalog(owners, hardcoverOnly);
+    }
+
+    public async Task<BookCatalogSnapshot> GetCatalogSnapshotAsync(
+        CancellationToken cancellationToken)
+    {
+        var owners = await GetOwnersAsync(cancellationToken);
+
+        return new BookCatalogSnapshot(
+            CreateCatalog(owners, hardcoverOnly: false),
+            CreateCatalog(owners, hardcoverOnly: true));
+    }
+
+    private async Task<IReadOnlyList<BookOwner>> GetOwnersAsync(CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(bookOwnerClient);
+        return await bookOwnerClient.GetBookOwnersAsync(cancellationToken);
+    }
 
-        var owners = await bookOwnerClient.GetBookOwnersAsync(cancellationToken);
-
-        return new BookCatalog(
+    private static BookCatalog CreateCatalog(
+        IReadOnlyList<BookOwner> owners,
+        bool hardcoverOnly) =>
+        new(
             GetSortedTitles(owners, AgeCategory.Adult, hardcoverOnly),
             GetSortedTitles(owners, AgeCategory.Child, hardcoverOnly));
-    }
 
     private static IReadOnlyList<string> GetSortedTitles(
         IEnumerable<BookOwner> owners,
