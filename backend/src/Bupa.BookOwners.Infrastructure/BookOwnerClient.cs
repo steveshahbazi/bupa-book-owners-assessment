@@ -40,7 +40,7 @@ public sealed class BookOwnerClient(
                     response.StatusCode);
             }
 
-            var responseOwners = await response.Content.ReadFromJsonAsync<List<BookOwnerDto>>(
+            var responseOwners = await response.Content.ReadFromJsonAsync<List<BookOwnerDto?>>(
                 JsonOptions,
                 cancellationToken);
 
@@ -100,9 +100,10 @@ public sealed class BookOwnerClient(
         }
     }
 
-    private static BookOwner MapOwner(BookOwnerDto owner)
+    private static BookOwner MapOwner(BookOwnerDto? owner)
     {
-        if (string.IsNullOrWhiteSpace(owner.Name) ||
+        if (owner is null ||
+            string.IsNullOrWhiteSpace(owner.Name) ||
             owner.Age is null ||
             owner.Age < 0 ||
             owner.Books is null)

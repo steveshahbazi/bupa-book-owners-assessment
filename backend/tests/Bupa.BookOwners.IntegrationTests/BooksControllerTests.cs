@@ -82,6 +82,20 @@ public sealed class BooksControllerTests
     }
 
     [Fact]
+    public async Task GetBooks_DoesNotEnableCorsForTheDevelopmentOriginByDefault()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/books");
+        request.Headers.Add("Origin", "http://localhost:5173");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(response.Headers.Contains("Access-Control-Allow-Origin"));
+    }
+
+    [Fact]
     public async Task GetBooks_MapsUpstreamFailureToSafeBadGatewayProblemDetails()
     {
         var failure = new BookOwnerApiException(

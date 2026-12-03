@@ -72,6 +72,7 @@ public sealed class BookOwnerClientTests
     }
 
     [Theory]
+    [InlineData("[null]")]
     [InlineData("""[{"age":23,"books":[]}]""")]
     [InlineData("""[{"name":"Test Owner","books":[]}]""")]
     [InlineData("""[{"name":"Test Owner","age":-1,"books":[]}]""")]

@@ -176,14 +176,14 @@ An empty catalogue returns HTTP 200 with both arrays empty. Invalid query values
 
 ## Configuration reference
 
-| Setting                      | Default                                         | Purpose                                                                  |
-| ---------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------ |
-| `BookOwnerApi__BaseUrl`      | `https://digitalcodingtest.bupa.com.au/`        | External API base URL.                                                   |
-| `BookOwnerApi__EndpointPath` | `/api/v1/bookowners`                            | External book owners endpoint.                                           |
-| `BUPA_API_BASE_URL`          | `https://digitalcodingtest.bupa.com.au/`        | Compose setting mapped to `BookOwnerApi__BaseUrl`.                       |
-| `FRONTEND_PORT`              | `8080`                                          | Host port published by Compose for Nginx.                                |
-| `API_PROXY_TARGET`           | `http://localhost:5172`                         | Vite development proxy target.                                           |
-| `Cors__AllowedOrigins__0`    | `http://localhost:5173` in Development settings | Optional API CORS origin. Same-origin Compose use does not require CORS. |
+| Setting                      | Default                                   | Purpose                                                                                |
+| ---------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------- |
+| `BookOwnerApi__BaseUrl`      | `https://digitalcodingtest.bupa.com.au/`  | External API base URL.                                                                 |
+| `BookOwnerApi__EndpointPath` | `/api/v1/bookowners`                      | External book owners endpoint.                                                         |
+| `BUPA_API_BASE_URL`          | `https://digitalcodingtest.bupa.com.au/`  | Compose setting mapped to `BookOwnerApi__BaseUrl`.                                     |
+| `FRONTEND_PORT`              | `8080`                                    | Host port published by Compose for Nginx.                                              |
+| `API_PROXY_TARGET`           | `http://localhost:5172`                   | Vite development proxy target.                                                         |
+| `Cors__AllowedOrigins__0`    | Not configured (CORS middleware disabled) | Optional API CORS origin. Same-origin development and Compose use do not require CORS. |
 
 The API validates its external API options at startup. Supply overrides through environment variables or local, untracked configuration; do not commit secrets.
 
@@ -228,7 +228,7 @@ Results below were measured locally on 2026-12-03; they are not a claim that the
 
 | Suite                           | Result                              | Measured coverage                                                |
 | ------------------------------- | ----------------------------------- | ---------------------------------------------------------------- |
-| .NET unit and integration tests | 41 passed (17 unit, 24 integration) | 75.6% lines, 59.8% branches                                      |
+| .NET unit and integration tests | 43 passed (17 unit, 26 integration) | 74.5% lines, 59.0% branches                                      |
 | Vitest                          | 14 passed                           | 88.46% lines, 74.07% branches, 88.88% statements, 100% functions |
 | Playwright                      | 6 passed                            | Not applicable                                                   |
 
