@@ -236,7 +236,7 @@ Results below were measured locally on 2026-12-03; they are not a claim that the
 | Suite                           | Result                              | Measured coverage                                                |
 | ------------------------------- | ----------------------------------- | ---------------------------------------------------------------- |
 | .NET unit and integration tests | 51 passed (21 unit, 30 integration) | 76.7% lines, 61.1% branches                                      |
-| Vitest                          | 15 passed                           | 89.47% lines, 83.01% branches, 89.79% statements, 100% functions |
+| Vitest                          | 16 passed                           | 89.89% lines, 83.33% branches, 90.19% statements, 100% functions |
 | Playwright                      | 10 passed                           | Not applicable                                                   |
 
 Coverage is a snapshot of the measured test run and can change with source, SDK, and instrumentation updates. The [CI workflow](.github/workflows/ci.yml) publishes test and coverage artifacts and builds both container images; the table above reports local results only.
@@ -259,7 +259,7 @@ The frontend requests a complete snapshot on initial load. Filter changes select
 
 ### Confirmed live API observations
 
-These are observations from a small number of time-spaced probes on 2026-12-03, not guarantees about Bupa's future data or availability. Only aggregate counts and status/duration were recorded; raw owner details and titles were not saved or committed.
+These are observations from a small number of time-spaced probes on 2026-12-03, not guarantees about Bupa's future data or availability. Only aggregate counts and status/duration are included here; raw owner records and names were not saved or committed, and no title list is included.
 
 | Probe | HTTP status | Duration | Aggregate result |
 | ----- | ----------- | -------- | ---------------- |
@@ -270,7 +270,11 @@ These are observations from a small number of time-spaced probes on 2026-12-03, 
 | Local API, hardcover request | 200 | 31 ms | 4 adult and 2 child titles. |
 | Local API, all-books request | 200 | 47 ms | 6 adult and 4 child titles. |
 
-The local development log buffer also contained successful responses for both five-owner and two-owner datasets, plus invalid JSON/data responses. It contained no observed upstream non-success status, timeout, or 429 during that limited sample. Browser inspection confirmed that the earlier filter-driven UI made new requests on filter selection and that React StrictMode aborted an initial development request during effect replay. These observations confirm that the upstream can return both changing valid datasets and malformed HTTP 200 responses; they do not establish an upstream rate limit or timeout as the cause. The new snapshot endpoint keeps both displayed views internally consistent for each successful response, while an explicit refresh is needed to observe later upstream changes.
+**Confirmed observations:** the local development log buffer contained successful responses for both five-owner and two-owner datasets, plus invalid JSON/data responses. The initial direct probes did not observe a 429 or timeout. During the later, limited manual browser smoke test, two upstream 429 responses were observed; the existing bounded resilience handler retried each and received HTTP 200 on the next attempt, with total local request durations of about 2.0 and 2.6 seconds. No timeout was observed. These results confirm that changing data, malformed successful responses, and occasional upstream rate limiting occurred in the sampled period.
+
+**Not established:** the sample does not prove the observed 429s caused the originally reported intermittent behavior, and no upstream timeout was observed.
+
+Browser inspection confirmed that the earlier filter-driven UI made requests on filter selection and that React StrictMode could abort an initial development request during effect replay. The updated hook defers initial fetching until the effect survives that replay: a follow-up live browser reload made one snapshot request, and filter switches made zero additional requests. A live refresh failure retained the previously loaded groups with the stale-results alert. The snapshot endpoint keeps both views internally consistent for each successful response, while an explicit refresh is needed to observe later upstream changes.
 
 ## Security considerations
 

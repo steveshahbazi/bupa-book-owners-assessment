@@ -57,7 +57,7 @@ sequenceDiagram
     React-->>Visitor: Update headings and groups without a request
 ```
 
-Selecting either filter never requests the API. A normal page load performs one active snapshot request, and the explicit refresh action performs another. The hook keeps a request identifier and `AbortController`; cleanup cancels work and late results from an obsolete request are ignored. React StrictMode can replay effects in development: an initial request may be started and then aborted, and only the active result is applied. Concurrent refresh attempts are ignored while a request is active.
+Selecting either filter never requests the API. A normal page load performs one active snapshot request, and the explicit refresh action performs another. The hook keeps a request identifier and `AbortController`; cleanup cancels work and late results from an obsolete request are ignored. To avoid a redundant request during React StrictMode's development effect replay, initial fetching is queued to a microtask and the first replayed effect cancels its scheduled work during cleanup. The manual browser reload after this change observed one catalogue request. Concurrent refresh attempts are ignored while a request is active.
 
 ## Snapshot consistency and freshness
 

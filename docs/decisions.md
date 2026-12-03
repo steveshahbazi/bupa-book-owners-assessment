@@ -48,7 +48,7 @@ The browser keeps one successful snapshot in memory for the current page so filt
 
 ## Confirmed upstream observations
 
-A small set of direct probes on 2026-12-03 included changing valid owner/book counts and an HTTP 200 response that was not a valid owner array. Local requests correspondingly returned both successful grouped results and a safe 502 for invalid upstream data. No timeout, upstream non-success status, or 429 was observed in that limited sample. This confirms data variation and malformed-success responses as observed conditions; it does not prove a rate-limit or timeout cause. Aggregate status, duration, and counts are listed in the README. No raw owner data or titles were recorded.
+A small set of direct probes on 2026-12-03 included changing valid owner/book counts and an HTTP 200 response that was not a valid owner array. Local requests correspondingly returned both successful grouped results and a safe 502 for invalid upstream data. Two upstream 429 responses were later observed during limited manual browser testing; the existing bounded retry policy recovered both on its next attempt. No timeout was observed. This confirms changing data, malformed-success responses, and occasional rate limiting as possible upstream conditions, but does not prove that the 429s caused the originally reported behavior. Aggregate status, duration, and counts are listed in the README. No raw owner data or titles were recorded.
 
 ## Assumptions
 
