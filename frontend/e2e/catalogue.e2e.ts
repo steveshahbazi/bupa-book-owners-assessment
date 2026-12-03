@@ -1,19 +1,15 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { allBooks, hardcoverBooks, upstreamProblem } from './fixtures/books.js'
+import { bookCatalogue, refreshedCatalogue, upstreamProblem } from './fixtures/books.js'
 
-const booksApiRoute = /\/api\/v1\/books\?hardcoverOnly=(?:true|false)$/
+const booksApiRoute = /\/api\/v1\/books\/catalogue$/
 
-async function interceptBookCatalog(page: Page) {
+async function interceptBookCatalog(page: Page, responseBody = bookCatalogue) {
   await page.route(booksApiRoute, async (route) => {
-    const requestUrl = new URL(route.request().url())
-    const hardcoverOnly = requestUrl.searchParams.get('hardcoverOnly') === 'true'
-    const body = hardcoverOnly ? hardcoverBooks : allBooks
-
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(body),
+      body: JSON.stringify(responseBody),
     })
   })
 }
@@ -121,7 +117,47 @@ test('loads all titles, filters hardcovers, and switches back to all books', asy
   )
 })
 
-test('shows a safe error and retries successfully', async ({ page }) => {
+test('rapid filter switching uses the loaded snapshot without more requests', async ({ page }) => {
+  let requestCount = 0
+  await page.route(booksApiRoute, async (route) => {
+    requestCount++
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(bookCatalogue),
+    })
+  })
+  await page.goto('/')
+
+  await expect(page.getByRole('heading', { name: /Books owned by Adults/ })).toBeVisible()
+  const initialRequestCount = requestCount
+  await page.getByRole('button', { name: /Hardcover only/ }).click()
+  await page.getByRole('button', { name: /Get Books/ }).click()
+  await page.getByRole('button', { name: /Hardcover only/ }).click()
+  await page.getByRole('button', { name: /Get Books/ }).click()
+
+  await expect(page.getByRole('heading', { name: /Books owned by Adults/ })).toContainText(
+    '2 books',
+  )
+  expect(requestCount).toBe(initialRequestCount)
+})
+
+test('keeps the loading state visible during a slow snapshot request', async ({ page }) => {
+  await page.route(booksApiRoute, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(bookCatalogue),
+    })
+  })
+  await page.goto('/')
+
+  await expect(page.getByRole('status')).toHaveText('Loading books...')
+  await expect(page.getByRole('heading', { name: /Books owned by Adults/ })).toBeVisible()
+})
+
+test('shows a safe initial 502 error and recovers after retry', async ({ page }) => {
   let shouldFail = true
   await page.route(booksApiRoute, async (route) => {
     if (shouldFail) {
@@ -136,7 +172,7 @@ test('shows a safe error and retries successfully', async ({ page }) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(allBooks),
+      body: JSON.stringify(bookCatalogue),
     })
   })
   await page.goto('/')
@@ -149,6 +185,78 @@ test('shows a safe error and retries successfully', async ({ page }) => {
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(page.getByRole('heading', { name: /Books owned by Adults/ })).toBeVisible()
   await expect(page.getByText('Adult Book Alpha')).toBeVisible()
+})
+
+test('retains cached results after a 504 refresh failure and accepts a changed snapshot', async ({
+  page,
+}) => {
+  let refreshRequested = false
+  let refreshFailed = false
+  let requestCount = 0
+  await page.route(booksApiRoute, async (route) => {
+    requestCount++
+
+    if (!refreshRequested) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(bookCatalogue),
+      })
+      return
+    }
+
+    if (!refreshFailed) {
+      refreshFailed = true
+      await route.fulfill({
+        status: 504,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({ ...upstreamProblem, status: 504 }),
+      })
+      return
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(refreshedCatalogue),
+    })
+  })
+  await page.goto('/')
+  await expect(page.getByText('Adult Book Alpha')).toBeVisible()
+
+  const initialRequestCount = requestCount
+  refreshRequested = true
+  await page.getByRole('button', { name: 'Refresh books' }).click()
+  const error = page.getByRole('alert')
+  await expect(error).toContainText(
+    'Unable to refresh books. Showing previously loaded results. Please try again.',
+  )
+  await expect(page.getByText('Adult Book Alpha')).toBeVisible()
+
+  await page.getByRole('button', { name: /Hardcover only/ }).click()
+  await expect(page.getByText('Adult Hardcover Book')).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /Hardcover Books owned by Adults/ })).toBeVisible()
+  await expect(page.getByText('Refreshed Adult Hardcover Book')).toBeVisible()
+  await expect(page.getByText('Adult Hardcover Book', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(requestCount).toBe(initialRequestCount + 2)
+})
+
+test('shows empty and partial age groups from one legitimate snapshot', async ({ page }) => {
+  const partialCatalogue = {
+    allBooks: { adults: [], children: ['Only Child Book'] },
+    hardcoverBooks: { adults: ['Adult Hardcover Book'], children: [] },
+  }
+  await interceptBookCatalog(page, partialCatalogue)
+  await page.goto('/')
+
+  await expect(page.getByText('No books owned by adults were found.')).toBeVisible()
+  await expect(page.getByText('Only Child Book')).toBeVisible()
+  await page.getByRole('button', { name: /Hardcover only/ }).click()
+
+  await expect(page.getByText('Adult Hardcover Book')).toBeVisible()
+  await expect(page.getByText('No books owned by children were found.')).toBeVisible()
 })
 
 test('has no automated accessibility violations for the catalogue', async ({ page }) => {

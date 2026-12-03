@@ -8,6 +8,22 @@ export const hardcoverBooks = {
   children: ['Child Hardcover Book'],
 }
 
+export const bookCatalogue = {
+  allBooks,
+  hardcoverBooks,
+}
+
+export const refreshedCatalogue = {
+  allBooks: {
+    adults: ['Refreshed Adult Book'],
+    children: ['Refreshed Child Book'],
+  },
+  hardcoverBooks: {
+    adults: ['Refreshed Adult Hardcover Book'],
+    children: [],
+  },
+}
+
 export const upstreamProblem = {
   title: 'Bad Gateway',
   status: 502,
