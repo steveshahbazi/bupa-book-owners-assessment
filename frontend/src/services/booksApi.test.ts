@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getBooks } from './booksApi'
+import { getBookCatalogueSnapshot } from './booksApi'
+
+const snapshot = {
+  allBooks: { adults: ['All-books title'], children: ['All-books child'] },
+  hardcoverBooks: { adults: ['Hardcover title'], children: [] },
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -10,28 +15,27 @@ function jsonResponse(body: unknown, status = 200): Response {
   })
 }
 
-describe('getBooks', () => {
+describe('getBookCatalogueSnapshot', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it.each([
-    { hardcoverOnly: false, url: '/api/v1/books?hardcoverOnly=false' },
-    { hardcoverOnly: true, url: '/api/v1/books?hardcoverOnly=true' },
-  ])('requests the selected catalogue at $url', async ({ hardcoverOnly, url }) => {
-    const catalogue = { adults: ['Hamlet'], children: [] }
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(catalogue))
+  it('requests the complete catalogue snapshot', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(snapshot))
     vi.stubGlobal('fetch', fetchMock)
     const signal = new AbortController().signal
 
-    await expect(getBooks(hardcoverOnly, signal)).resolves.toEqual(catalogue)
+    await expect(getBookCatalogueSnapshot(signal)).resolves.toEqual(snapshot)
 
-    expect(fetchMock).toHaveBeenCalledWith(url, expect.objectContaining({ method: 'GET', signal }))
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/books/catalogue',
+      expect.objectContaining({ method: 'GET', signal }),
+    )
   })
 
   it('converts network errors to a safe user-facing error', async () => {
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('Internal connection details'))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(getBooks(false)).rejects.toMatchObject({
+    await expect(getBookCatalogueSnapshot()).rejects.toMatchObject({
       name: 'BooksApiError',
       message: 'Could not connect to the book service. Check your connection and try again.',
     })
@@ -50,27 +54,33 @@ describe('getBooks', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(getBooks(false)).rejects.toMatchObject({
+    await expect(getBookCatalogueSnapshot()).rejects.toMatchObject({
       name: 'BooksApiError',
       status: 502,
       message: 'Books are temporarily unavailable. Please try again shortly.',
     })
   })
 
-  it('rejects invalid catalogue response shapes', async () => {
+  it('rejects invalid nested catalogue response shapes', async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValue(jsonResponse({ adults: ['Hamlet', 42], children: [] }))
+      .mockResolvedValue(jsonResponse({ allBooks: { adults: ['Hamlet', 42], children: [] } }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(getBooks(false)).rejects.toThrow('The book service returned an invalid response.')
+    await expect(getBookCatalogueSnapshot()).rejects.toThrow(
+      'The book service returned an invalid response.',
+    )
   })
 
-  it('accepts empty book groups', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ adults: [], children: [] }))
+  it('accepts empty adult and child groups in both views', async () => {
+    const emptySnapshot = {
+      allBooks: { adults: [], children: [] },
+      hardcoverBooks: { adults: [], children: [] },
+    }
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(emptySnapshot))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(getBooks(false)).resolves.toEqual({ adults: [], children: [] })
+    await expect(getBookCatalogueSnapshot()).resolves.toEqual(emptySnapshot)
   })
 
   it('handles invalid JSON without exposing its contents', async () => {
@@ -81,7 +91,7 @@ describe('getBooks', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(getBooks(false)).rejects.toMatchObject({
+    await expect(getBookCatalogueSnapshot()).rejects.toMatchObject({
       name: 'BooksApiError',
       message: 'The book service returned an invalid response.',
     })
@@ -93,7 +103,7 @@ describe('getBooks', () => {
     vi.stubGlobal('fetch', fetchMock)
     controller.abort()
 
-    const request = getBooks(false, controller.signal)
+    const request = getBookCatalogueSnapshot(controller.signal)
 
     await expect(request).rejects.toMatchObject({
       name: 'AbortError',

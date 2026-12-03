@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
-import { BooksApiError, getBooks } from '../services/booksApi'
-import type { BookCatalog } from '../models/bookCatalog'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { BooksApiError, getBookCatalogueSnapshot } from '../services/booksApi'
+import type { BookCatalog, BookCatalogSnapshot } from '../models/bookCatalog'
 
 interface BooksState {
   readonly hardcoverOnly: boolean
-  readonly catalogue: BookCatalog | null
+  readonly snapshot: BookCatalogSnapshot | null
   readonly isLoading: boolean
   readonly error: string | null
-  readonly requestId: number
 }
 
 export interface UseBooksResult {
@@ -22,65 +21,82 @@ export interface UseBooksResult {
 
 const initialState: BooksState = {
   hardcoverOnly: false,
-  catalogue: null,
+  snapshot: null,
   isLoading: true,
   error: null,
-  requestId: 0,
 }
 
 export function useBooks(): UseBooksResult {
   const [state, setState] = useState(initialState)
-  const { hardcoverOnly, requestId } = state
+  const requestId = useRef(0)
+  const activeController = useRef<AbortController | null>(null)
 
-  useEffect(() => {
+  const refresh = useCallback(() => {
+    if (activeController.current && !activeController.current.signal.aborted) {
+      return
+    }
+
     const controller = new AbortController()
+    const currentRequestId = ++requestId.current
+    activeController.current = controller
+    setState((current) => ({ ...current, isLoading: true, error: null }))
 
-    void getBooks(hardcoverOnly, controller.signal)
-      .then((catalogue) => {
-        setState((current) =>
-          current.requestId === requestId
-            ? { ...current, catalogue, isLoading: false, error: null }
-            : current,
-        )
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || isAbortError(error)) {
+    void getBookCatalogueSnapshot(controller.signal)
+      .then((snapshot) => {
+        if (controller.signal.aborted || requestId.current !== currentRequestId) {
           return
         }
 
-        setState((current) =>
-          current.requestId === requestId
-            ? { ...current, isLoading: false, error: getSafeErrorMessage(error) }
-            : current,
-        )
+        setState((current) => ({ ...current, snapshot, isLoading: false, error: null }))
       })
+      .catch((error: unknown) => {
+        if (
+          controller.signal.aborted ||
+          isAbortError(error) ||
+          requestId.current !== currentRequestId
+        ) {
+          return
+        }
 
-    return () => controller.abort()
-  }, [hardcoverOnly, requestId])
+        setState((current) => ({
+          ...current,
+          isLoading: false,
+          error: getSafeErrorMessage(error),
+        }))
+      })
+      .finally(() => {
+        if (requestId.current === currentRequestId) {
+          activeController.current = null
+        }
+      })
+  }, [])
+
+  useEffect(() => {
+    const requestIdRef = requestId
+    const activeControllerRef = activeController
+    refresh()
+    return () => {
+      requestIdRef.current++
+      activeControllerRef.current?.abort()
+      activeControllerRef.current = null
+    }
+  }, [refresh])
 
   const setHardcoverOnly = useCallback((hardcoverOnly: boolean) => {
-    setState((current) => ({
-      ...current,
-      hardcoverOnly,
-      catalogue: current.hardcoverOnly === hardcoverOnly ? current.catalogue : null,
-      isLoading: true,
-      error: null,
-      requestId: current.requestId + 1,
-    }))
+    setState((current) =>
+      current.hardcoverOnly === hardcoverOnly ? current : { ...current, hardcoverOnly },
+    )
   }, [])
 
-  const refresh = useCallback(() => {
-    setState((current) => ({
-      ...current,
-      isLoading: true,
-      error: null,
-      requestId: current.requestId + 1,
-    }))
-  }, [])
+  const catalogue = state.snapshot
+    ? state.hardcoverOnly
+      ? state.snapshot.hardcoverBooks
+      : state.snapshot.allBooks
+    : null
 
   return {
     hardcoverOnly: state.hardcoverOnly,
-    catalogue: state.catalogue,
+    catalogue,
     isLoading: state.isLoading,
     error: state.error,
     setHardcoverOnly,

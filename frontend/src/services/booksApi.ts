@@ -1,6 +1,6 @@
-import type { BookCatalog } from '../models/bookCatalog'
+import type { BookCatalog, BookCatalogSnapshot } from '../models/bookCatalog'
 
-const BOOKS_ENDPOINT = '/api/v1/books'
+const BOOK_CATALOGUE_ENDPOINT = '/api/v1/books/catalogue'
 const GENERIC_ERROR_MESSAGE = 'Unable to load books right now. Please try again.'
 
 interface ProblemDetails {
@@ -21,11 +21,11 @@ export class BooksApiError extends Error {
   }
 }
 
-export async function getBooks(hardcoverOnly: boolean, signal?: AbortSignal): Promise<BookCatalog> {
+export async function getBookCatalogueSnapshot(signal?: AbortSignal): Promise<BookCatalogSnapshot> {
   let response: Response
 
   try {
-    response = await fetch(`${BOOKS_ENDPOINT}?hardcoverOnly=${String(hardcoverOnly)}`, {
+    response = await fetch(BOOK_CATALOGUE_ENDPOINT, {
       method: 'GET',
       headers: { Accept: 'application/json, application/problem+json' },
       signal,
@@ -63,11 +63,15 @@ export async function getBooks(hardcoverOnly: boolean, signal?: AbortSignal): Pr
 
   signal?.throwIfAborted()
 
-  if (!isBookCatalog(payload)) {
+  if (!isBookCatalogSnapshot(payload)) {
     throw new BooksApiError('The book service returned an invalid response.', response.status)
   }
 
   return payload
+}
+
+function isBookCatalogSnapshot(value: unknown): value is BookCatalogSnapshot {
+  return isRecord(value) && isBookCatalog(value.allBooks) && isBookCatalog(value.hardcoverBooks)
 }
 
 function isBookCatalog(value: unknown): value is BookCatalog {
