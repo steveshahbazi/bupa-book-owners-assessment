@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useBooks } from './useBooks'
 
@@ -80,13 +80,8 @@ describe('useBooks', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('aborts obsolete StrictMode requests and ignores their late responses', async () => {
-    const firstRequest = deferred<Response>()
-    const secondRequest = deferred<Response>()
-    const fetchMock = vi
-      .fn()
-      .mockReturnValueOnce(firstRequest.promise)
-      .mockReturnValueOnce(secondRequest.promise)
+  it('starts only one snapshot request when StrictMode replays the initial effect', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(snapshot))
     vi.stubGlobal('fetch', fetchMock)
 
     render(
@@ -95,25 +90,25 @@ describe('useBooks', () => {
       </StrictMode>,
     )
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
-    expect(fetchMock.mock.calls[1]?.[1]?.signal?.aborted).toBe(false)
-
-    await act(async () => {
-      secondRequest.resolve(jsonResponse(snapshot))
-    })
     expect(await screen.findByTestId('catalogue')).toHaveTextContent('Adult all-book')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(false)
+  })
 
+  it('aborts an in-flight request on unmount and ignores its late response', async () => {
+    const pendingRequest = deferred<Response>()
+    const fetchMock = vi.fn().mockReturnValue(pendingRequest.promise)
+    vi.stubGlobal('fetch', fetchMock)
+    const { unmount } = render(<BooksHookHarness />)
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal
+    unmount()
+
+    expect(signal?.aborted).toBe(true)
     await act(async () => {
-      firstRequest.resolve(
-        jsonResponse({
-          allBooks: { adults: ['Obsolete response'], children: [] },
-          hardcoverBooks: { adults: [], children: [] },
-        }),
-      )
+      pendingRequest.resolve(jsonResponse(snapshot))
     })
-
-    expect(screen.getByTestId('catalogue')).not.toHaveTextContent('Obsolete response')
   })
 
   it('prevents duplicate refreshes while a snapshot request is in flight', async () => {

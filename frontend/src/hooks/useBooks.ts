@@ -72,10 +72,17 @@ export function useBooks(): UseBooksResult {
   }, [])
 
   useEffect(() => {
+    let isCurrentEffect = true
     const requestIdRef = requestId
     const activeControllerRef = activeController
-    refresh()
+    queueMicrotask(() => {
+      if (isCurrentEffect) {
+        refresh()
+      }
+    })
+
     return () => {
+      isCurrentEffect = false
       requestIdRef.current++
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
