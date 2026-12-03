@@ -1,0 +1,215 @@
+using System.Net;
+using System.Net.Http.Json;
+using Bupa.BookOwners.Api.Controllers;
+using Bupa.BookOwners.Application;
+using Bupa.BookOwners.Domain;
+using Bupa.BookOwners.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Bupa.BookOwners.IntegrationTests;
+
+public sealed class BooksControllerTests
+{
+    [Fact]
+    public async Task GetBooks_ReturnsAllSortedTitlesWhenHardcoverOnlyIsOmitted()
+    {
+        using var factory = CreateFactory(
+            Owner(18, Book("Zulu", "Paperback"), Book("Bravo", "Hardcover")),
+            Owner(17, Book("Delta", "Ebook"), Book("Alpha", "Hardcover")));
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var catalog = await response.Content.ReadFromJsonAsync<BookCatalogResponse>();
+        Assert.NotNull(catalog);
+        Assert.Equal(["Bravo", "Zulu"], catalog.Adults);
+        Assert.Equal(["Alpha", "Delta"], catalog.Children);
+    }
+
+    [Fact]
+    public async Task GetBooks_FiltersForHardcoverWhenRequested()
+    {
+        using var factory = CreateFactory(
+            Owner(18, Book("Paperback title", "Paperback"), Book("Hardcover title", "Hardcover")),
+            Owner(17, Book("Ebook title", "Ebook"), Book("Child hardcover", "Hardcover")));
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books?hardcoverOnly=true");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var catalog = await response.Content.ReadFromJsonAsync<BookCatalogResponse>();
+        Assert.NotNull(catalog);
+        Assert.Equal(["Hardcover title"], catalog.Adults);
+        Assert.Equal(["Child hardcover"], catalog.Children);
+    }
+
+    [Fact]
+    public async Task GetBooks_ReturnsBadRequestProblemDetailsForInvalidQueryValue()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books?hardcoverOnly=not-a-boolean");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
+    }
+
+    [Fact]
+    public async Task GetBooks_ReturnsEmptyArraysWhenUpstreamHasNoOwners()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var catalog = await response.Content.ReadFromJsonAsync<BookCatalogResponse>();
+        Assert.NotNull(catalog);
+        Assert.Empty(catalog.Adults);
+        Assert.Empty(catalog.Children);
+    }
+
+    [Fact]
+    public async Task GetBooks_MapsUpstreamFailureToSafeBadGatewayProblemDetails()
+    {
+        var failure = new BookOwnerApiException(
+            "Private upstream body must not be sent to clients.",
+            HttpStatusCode.ServiceUnavailable);
+        using var factory = CreateFactory(failure);
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books");
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(StatusCodes.Status502BadGateway, problem.Status);
+        Assert.DoesNotContain("Private upstream", problem.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetBooks_MapsInvalidUpstreamDataToBadGatewayProblemDetails()
+    {
+        using var factory = CreateFactory(
+            new InvalidBookOwnerResponseException("Untrusted upstream detail."));
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books");
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(StatusCodes.Status502BadGateway, problem.Status);
+        Assert.DoesNotContain("Untrusted upstream", problem.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetBooks_MapsUpstreamTimeoutToGatewayTimeoutProblemDetails()
+    {
+        using var factory = CreateFactory(new BookOwnerApiTimeoutException());
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/books");
+
+        Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(StatusCodes.Status504GatewayTimeout, problem.Status);
+    }
+
+    [Fact]
+    public async Task GetBooks_PropagatesCallerCancellationInsteadOfReturningGatewayTimeout()
+    {
+        using var requestStarted = new ManualResetEventSlim();
+        var fakeClient = new FakeBookOwnerClient(cancellationToken =>
+        {
+            requestStarted.Set();
+            return WaitForCancellation(cancellationToken);
+        });
+        using var factory = new TestApiFactory(fakeClient);
+        using var client = factory.CreateClient();
+        using var cancellationSource = new CancellationTokenSource();
+
+        var request = client.GetAsync("/api/v1/books", cancellationSource.Token);
+        Assert.True(requestStarted.Wait(TimeSpan.FromSeconds(5)));
+        cancellationSource.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+    }
+
+    [Fact]
+    public async Task Health_ReturnsHealthyStatus()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/health");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var health = await response.Content.ReadFromJsonAsync<HealthResponse>();
+        Assert.Equal("Healthy", health?.Status);
+    }
+
+    [Fact]
+    public async Task DevelopmentEnvironment_ExposesOpenApiAndSwaggerUi()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var openApiResponse = await client.GetAsync("/openapi/v1.json");
+        var swaggerUiResponse = await client.GetAsync("/swagger");
+
+        Assert.Equal(HttpStatusCode.OK, openApiResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, swaggerUiResponse.StatusCode);
+    }
+
+    private static TestApiFactory CreateFactory(params BookOwner[] owners) =>
+        new(new FakeBookOwnerClient(_ => Task.FromResult<IReadOnlyList<BookOwner>>(owners)));
+
+    private static TestApiFactory CreateFactory(Exception exception) =>
+        new(new FakeBookOwnerClient(_ => Task.FromException<IReadOnlyList<BookOwner>>(exception)));
+
+    private static BookOwner Owner(int age, params Book[] books) =>
+        new($"Test owner {age}", age, books);
+
+    private static Book Book(string name, string type) => new(name, type);
+
+    private static async Task<IReadOnlyList<BookOwner>> WaitForCancellation(
+        CancellationToken cancellationToken)
+    {
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        return [];
+    }
+
+    private sealed class TestApiFactory(IBookOwnerClient fakeClient) : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Development");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IBookOwnerClient>();
+                services.AddSingleton(fakeClient);
+            });
+        }
+    }
+
+    private sealed class FakeBookOwnerClient(
+        Func<CancellationToken, Task<IReadOnlyList<BookOwner>>> getOwnersAsync)
+        : IBookOwnerClient
+    {
+        public Task<IReadOnlyList<BookOwner>> GetBookOwnersAsync(CancellationToken cancellationToken) =>
+            getOwnersAsync(cancellationToken);
+    }
+}
