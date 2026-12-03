@@ -1,0 +1,8 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Bupa.BookOwners.Application\Bupa.BookOwners.Application.csproj" />
+    <ProjectReference Include="..\Bupa.BookOwners.Domain\Bupa.BookOwners.Domain.csproj" />
+  </ItemGroup>
+
+</Project>
