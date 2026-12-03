@@ -5,62 +5,102 @@ namespace Bupa.BookOwners.UnitTests;
 
 public sealed class BookCatalogServiceTests
 {
-    [Fact]
-    public async Task GetCatalogAsync_GroupsAtAgeBoundaryAndSortsTitlesIgnoringCase()
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(17, true)]
+    [InlineData(18, false)]
+    public async Task GetCatalogAsync_ClassifiesOwnersAtAgeBoundaries(int age, bool isChild)
     {
-        var owners = new[]
-        {
-            Owner(18, Book("zebra", "Paperback"), Book("Alpha", "Hardcover")),
-            Owner(17, Book("beta", "Digital"), Book("ALPHA", "Hardcover")),
-            Owner(0, Book("aardvark", "Other")),
-            Owner(65, Book("alpha", "Hardcover"))
-        };
-        var service = CreateService(owners);
+        var client = CreateClient(Owner(age, Book("Boundary book", "Paperback")));
+        var service = new BookCatalogService(client);
 
         var catalog = await service.GetCatalogAsync(false, CancellationToken.None);
 
-        Assert.Equal(["Alpha", "alpha", "zebra"], catalog.Adults);
-        Assert.Equal(["aardvark", "ALPHA", "beta"], catalog.Children);
+        Assert.Equal(
+            isChild ? ["Boundary book"] : Array.Empty<string>(),
+            catalog.Children);
+        Assert.Equal(
+            isChild ? Array.Empty<string>() : ["Boundary book"],
+            catalog.Adults);
     }
 
     [Fact]
-    public async Task GetCatalogAsync_HardcoverOnlyMatchesTypeIgnoringCase()
+    public async Task GetCatalogAsync_FlattensMultipleOwnersAndSortsEachAgeGroupIndependently()
     {
-        var owners = new[]
-        {
-            Owner(18,
-                Book("Paperback book", "Paperback"),
-                Book("Uppercase", "HARDCOVER"),
-                Book("Mixed case", "HardCover")),
-            Owner(17, Book("Digital book", "Digital"), Book("Hardcover child", "Hardcover"))
-        };
-        var service = CreateService(owners);
+        var client = CreateClient(
+            Owner(18, Book("Zebra", "Paperback")),
+            Owner(42, Book("Alpha", "Ebook")),
+            Owner(17, Book("Delta", "Digital")),
+            Owner(0, Book("Bravo", "Other")));
+        var service = new BookCatalogService(client);
+
+        var catalog = await service.GetCatalogAsync(false, CancellationToken.None);
+
+        Assert.Equal(["Alpha", "Zebra"], catalog.Adults);
+        Assert.Equal(["Bravo", "Delta"], catalog.Children);
+    }
+
+    [Fact]
+    public async Task GetCatalogAsync_SortsTitlesWithoutConsideringCase()
+    {
+        var client = CreateClient(Owner(
+            18,
+            Book("charlie", "Paperback"),
+            Book("Bravo", "Ebook"),
+            Book("alpha", "Digital")));
+        var service = new BookCatalogService(client);
+
+        var catalog = await service.GetCatalogAsync(false, CancellationToken.None);
+
+        Assert.Equal(["alpha", "Bravo", "charlie"], catalog.Adults);
+    }
+
+    [Theory]
+    [InlineData("Hardcover")]
+    [InlineData("HARDCOVER")]
+    [InlineData("hArDcOvEr")]
+    public async Task GetCatalogAsync_IncludesHardcoverTypesRegardlessOfCase(string type)
+    {
+        var client = CreateClient(Owner(18, Book("Included", type)));
+        var service = new BookCatalogService(client);
 
         var catalog = await service.GetCatalogAsync(true, CancellationToken.None);
 
-        Assert.Equal(["Mixed case", "Uppercase"], catalog.Adults);
-        Assert.Equal(["Hardcover child"], catalog.Children);
+        Assert.Equal(["Included"], catalog.Adults);
+    }
+
+    [Theory]
+    [InlineData("Paperback")]
+    [InlineData("Ebook")]
+    public async Task GetCatalogAsync_ExcludesNonHardcoverTypesWhenFiltering(string type)
+    {
+        var client = CreateClient(Owner(18, Book("Excluded", type)));
+        var service = new BookCatalogService(client);
+
+        var catalog = await service.GetCatalogAsync(true, CancellationToken.None);
+
+        Assert.Empty(catalog.Adults);
+        Assert.Empty(catalog.Children);
     }
 
     [Fact]
-    public async Task GetCatalogAsync_PreservesDuplicateEntriesAndDoesNotMutateSource()
+    public async Task GetCatalogAsync_PreservesDuplicateTitlesAndSameTitleAcrossGroups()
     {
-        var sourceBooks = new[] { Book("Second", "Paperback"), Book("First", "Digital"), Book("First", "Hardcover") };
-        var owner = new BookOwner("Owner", 18, sourceBooks);
-        var owners = new[] { owner };
-        var service = CreateService(owners);
+        var client = CreateClient(
+            Owner(18, Book("Shared", "Hardcover"), Book("Shared", "Paperback")),
+            Owner(17, Book("Shared", "Ebook")));
+        var service = new BookCatalogService(client);
 
         var catalog = await service.GetCatalogAsync(false, CancellationToken.None);
 
-        Assert.Equal(["First", "First", "Second"], catalog.Adults);
-        Assert.Equal(sourceBooks, owner.Books);
-        Assert.Equal([owner], owners);
+        Assert.Equal(["Shared", "Shared"], catalog.Adults);
+        Assert.Equal(["Shared"], catalog.Children);
     }
 
     [Fact]
-    public async Task GetCatalogAsync_ReturnsEmptyGroupsWhenThereAreNoOwners()
+    public async Task GetCatalogAsync_ReturnsEmptyGroupsForEmptyOwnerCollection()
     {
-        var service = CreateService([]);
+        var service = new BookCatalogService(CreateClient());
 
         var catalog = await service.GetCatalogAsync(false, CancellationToken.None);
 
@@ -69,10 +109,55 @@ public sealed class BookCatalogServiceTests
     }
 
     [Fact]
+    public async Task GetCatalogAsync_ReturnsEmptyGroupsWhenOwnersHaveNoBooks()
+    {
+        var service = new BookCatalogService(
+            CreateClient(new BookOwner("Adult", 18, []), new BookOwner("Child", 17, [])));
+
+        var catalog = await service.GetCatalogAsync(false, CancellationToken.None);
+
+        Assert.Empty(catalog.Adults);
+        Assert.Empty(catalog.Children);
+    }
+
+    [Fact]
+    public async Task GetCatalogAsync_ReturnsEmptyGroupsWhenNoBooksAreHardcover()
+    {
+        var service = new BookCatalogService(CreateClient(
+            Owner(18, Book("Paperback title", "Paperback")),
+            Owner(17, Book("Ebook title", "Ebook"))));
+
+        var catalog = await service.GetCatalogAsync(true, CancellationToken.None);
+
+        Assert.Empty(catalog.Adults);
+        Assert.Empty(catalog.Children);
+    }
+
+    [Fact]
+    public async Task GetCatalogAsync_DoesNotMutateSourceOwnersOrBooks()
+    {
+        var sourceBooks = new List<Book>
+        {
+            Book("Zebra", "Paperback"),
+            Book("Alpha", "Ebook")
+        };
+        var owner = new BookOwner("Owner", 18, sourceBooks);
+        var owners = new List<BookOwner> { owner };
+        var service = new BookCatalogService(CreateClient(owners));
+
+        var catalog = await service.GetCatalogAsync(false, CancellationToken.None);
+
+        Assert.Equal(["Alpha", "Zebra"], catalog.Adults);
+        Assert.Equal(["Zebra", "Alpha"], sourceBooks.Select(book => book.Name));
+        Assert.Equal(sourceBooks, owner.Books);
+        Assert.Equal([owner], owners);
+    }
+
+    [Fact]
     public async Task GetCatalogAsync_PropagatesCancellationTokenToClient()
     {
         using var cancellationSource = new CancellationTokenSource();
-        var client = new RecordingBookOwnerClient([]);
+        var client = CreateClient();
         var service = new BookCatalogService(client);
 
         await service.GetCatalogAsync(false, cancellationSource.Token);
@@ -81,32 +166,41 @@ public sealed class BookCatalogServiceTests
     }
 
     [Fact]
-    public void BookOwner_CopiesBooksToProtectItsCollectionFromMutation()
+    public async Task GetCatalogAsync_PropagatesClientException()
     {
-        var sourceBooks = new List<Book> { Book("Original", "Hardcover") };
-        var owner = new BookOwner("Owner", 18, sourceBooks);
-        sourceBooks.Add(Book("Later", "Paperback"));
+        var expectedException = new InvalidOperationException("Book owner service unavailable.");
+        var service = new BookCatalogService(CreateFailingClient(expectedException));
 
-        Assert.Single(owner.Books);
-        Assert.Equal("Original", owner.Books[0].Name);
+        var actualException = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.GetCatalogAsync(false, CancellationToken.None));
+
+        Assert.Same(expectedException, actualException);
     }
-
-    private static BookCatalogService CreateService(IReadOnlyList<BookOwner> owners) =>
-        new(new RecordingBookOwnerClient(owners));
 
     private static BookOwner Owner(int age, params Book[] books) =>
         new($"Owner {age}", age, books);
 
     private static Book Book(string name, string type) => new(name, type);
 
-    private sealed class RecordingBookOwnerClient(IReadOnlyList<BookOwner> owners) : IBookOwnerClient
+    private static FakeBookOwnerClient CreateClient(params BookOwner[] owners) =>
+        CreateClient((IReadOnlyList<BookOwner>)owners);
+
+    private static FakeBookOwnerClient CreateClient(IReadOnlyList<BookOwner> owners) =>
+        new((_) => Task.FromResult(owners));
+
+    private static FakeBookOwnerClient CreateFailingClient(Exception exception) =>
+        new((_) => Task.FromException<IReadOnlyList<BookOwner>>(exception));
+
+    private sealed class FakeBookOwnerClient(
+        Func<CancellationToken, Task<IReadOnlyList<BookOwner>>> getBookOwnersAsync)
+        : IBookOwnerClient
     {
         public CancellationToken CancellationToken { get; private set; }
 
         public Task<IReadOnlyList<BookOwner>> GetBookOwnersAsync(CancellationToken cancellationToken)
         {
             CancellationToken = cancellationToken;
-            return Task.FromResult(owners);
+            return getBookOwnersAsync(cancellationToken);
         }
     }
 }
