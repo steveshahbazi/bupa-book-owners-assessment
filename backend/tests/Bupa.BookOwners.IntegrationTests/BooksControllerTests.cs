@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Bupa.BookOwners.Api.Controllers;
 using Bupa.BookOwners.Application;
 using Bupa.BookOwners.Domain;
@@ -172,6 +173,12 @@ public sealed class BooksControllerTests
 
         Assert.Equal(HttpStatusCode.OK, openApiResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, swaggerUiResponse.StatusCode);
+        using var openApi = JsonDocument.Parse(await openApiResponse.Content.ReadAsStringAsync());
+        var serverUrl = openApi.RootElement
+            .GetProperty("servers")[0]
+            .GetProperty("url")
+            .GetString();
+        Assert.False(serverUrl!.EndsWith('/'));
     }
 
     private static TestApiFactory CreateFactory(params BookOwner[] owners) =>

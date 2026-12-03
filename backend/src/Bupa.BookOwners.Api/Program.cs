@@ -28,7 +28,24 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IBookCatalogService, BookCatalogService>();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, _, _) =>
+    {
+        if (document.Servers is not null)
+        {
+            foreach (var server in document.Servers)
+            {
+                if (!string.IsNullOrEmpty(server.Url))
+                {
+                    server.Url = server.Url.TrimEnd('/');
+                }
+            }
+        }
+
+        return Task.CompletedTask;
+    });
+});
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 if (allowedOrigins.Length > 0)
