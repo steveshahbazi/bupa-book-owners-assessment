@@ -20,6 +20,10 @@ FRONTEND_PORT=3000 BUPA_API_BASE_URL=https://digitalcodingtest.bupa.com.au/ dock
 
 On PowerShell, set `$env:FRONTEND_PORT` and `$env:BUPA_API_BASE_URL` before running Compose.
 
+## Continuous integration
+
+The [CI workflow](./.github/workflows/ci.yml) runs backend and frontend quality checks, deterministic end-to-end tests, and Docker image builds on pushes and pull requests targeting `main`. It can also be started manually. Automated tests use controlled fixtures and do not require credentials or access to the live Bupa API.
+
 ## Frontend checks
 
 From `frontend/`:

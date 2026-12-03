@@ -1,0 +1,179 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend quality checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: |
+            backend/Directory.Build.props
+            backend/src/*/*.csproj
+            backend/tests/*/*.csproj
+
+      - name: Restore dependencies
+        run: dotnet restore backend/Bupa.BookOwners.sln
+
+      - name: Verify formatting
+        run: dotnet format backend/Bupa.BookOwners.sln --verify-no-changes --no-restore
+
+      - name: Build Release
+        run: dotnet build backend/Bupa.BookOwners.sln --configuration Release --no-restore
+
+      - name: Restore local tools
+        run: dotnet tool restore
+
+      - name: Run tests with coverage
+        run: >
+          dotnet test backend/Bupa.BookOwners.sln
+          --configuration Release
+          --no-build
+          --no-restore
+          --collect:"XPlat Code Coverage"
+          --results-directory backend/TestResults
+          --logger trx
+
+      - name: Generate coverage report
+        run: >
+          dotnet tool run reportgenerator --
+          "-reports:backend/TestResults/**/coverage.cobertura.xml"
+          "-targetdir:backend/coverage/report"
+          "-reporttypes:Html;TextSummary"
+
+      - name: Upload backend test and coverage results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-and-coverage-results
+          path: |
+            backend/TestResults/
+            backend/coverage/report/
+          if-no-files-found: warn
+          retention-days: 7
+
+  frontend:
+    name: Frontend quality checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Verify formatting
+        working-directory: frontend
+        run: npm run format:check
+
+      - name: Run ESLint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Type-check
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Run tests with coverage
+        working-directory: frontend
+        run: |
+          mkdir -p test-results
+          npm run test:coverage -- --reporter=default --reporter=junit --outputFile=test-results/vitest.xml
+
+      - name: Build production frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Upload frontend test and coverage results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-test-and-coverage-results
+          path: |
+            frontend/test-results/
+            frontend/coverage/
+          if-no-files-found: warn
+          retention-days: 7
+
+  end-to-end:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Playwright browser and system dependencies
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run deterministic Playwright tests
+        working-directory: frontend
+        run: npm run test:e2e
+
+      - name: Upload Playwright failure reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-failure-reports
+          path: |
+            frontend/test-results/playwright/
+            frontend/playwright-report/
+          if-no-files-found: warn
+          retention-days: 7
+
+  docker-build:
+    name: Build ${{ matrix.context }} container
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        context: [backend, frontend]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Build container image
+        run: docker build --tag bupa-book-owners-${{ matrix.context }}:ci ./${{ matrix.context }}
