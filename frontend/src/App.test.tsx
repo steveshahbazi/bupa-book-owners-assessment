@@ -117,4 +117,79 @@ describe('App', () => {
     expect(screen.getByText('No books owned by children were found.')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('shows an initial load error and retries successfully', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            title: 'Bad Gateway',
+            status: 502,
+            detail: 'Sensitive upstream details',
+          },
+          502,
+        ),
+      )
+      .mockResolvedValueOnce(jsonResponse(snapshot))
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    const error = await screen.findByRole('alert')
+    expect(error).toHaveTextContent('Books are temporarily unavailable.')
+    expect(error).not.toHaveTextContent('Sensitive upstream details')
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByText('Pride and Prejudice')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('retains the snapshot after refresh failure and replaces it on successful retry', async () => {
+    const user = userEvent.setup()
+    const refreshedSnapshot = {
+      allBooks: { adults: ['New adult title'], children: ['New child title'] },
+      hardcoverBooks: { adults: ['New hardcover title'], children: [] },
+    }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(snapshot))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { title: 'Gateway Timeout', status: 504, detail: 'Private timeout details' },
+          504,
+        ),
+      )
+      .mockResolvedValueOnce(jsonResponse(refreshedSnapshot))
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+    expect(await screen.findByText('Pride and Prejudice')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Hardcover only/ }))
+    await user.click(screen.getByRole('button', { name: 'Refresh books' }))
+
+    const error = await screen.findByRole('alert')
+    expect(error).toHaveTextContent(
+      'Unable to refresh books. Showing previously loaded results. Please try again.',
+    )
+    expect(error).not.toHaveTextContent('Private timeout details')
+    expect(screen.getByText('Hamlet')).toBeInTheDocument()
+    expect(screen.getByText('The Hobbit')).toBeInTheDocument()
+    expect(screen.queryByText('Pride and Prejudice')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Get Books/ }))
+    expect(screen.getByText('Pride and Prejudice')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Books owned by Adults/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^Refresh$/ }))
+    expect(await screen.findByText('New adult title')).toBeInTheDocument()
+    expect(screen.getByText('New child title')).toBeInTheDocument()
+    expect(screen.queryByText('Pride and Prejudice')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Books owned by Adults/ })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
 })

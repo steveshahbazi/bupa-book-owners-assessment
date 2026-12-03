@@ -7,15 +7,31 @@ import styles from './components/BooksPage.module.css'
 import { useBooks } from './hooks/useBooks'
 
 function App() {
-  const { hardcoverOnly, catalogue, isLoading, error, setHardcoverOnly, retry } = useBooks()
+  const { hardcoverOnly, catalogue, isLoading, error, setHardcoverOnly, refresh } = useBooks()
+  const isRefreshing = isLoading && catalogue !== null
 
   return (
     <div className={styles.page}>
       <Header />
       <main className={styles.content}>
         <div aria-busy={isLoading} className={styles.results}>
-          {isLoading && <LoadingState hardcoverOnly={hardcoverOnly} />}
-          {error && <ErrorState message={error} onRetry={retry} />}
+          {isLoading && !catalogue && <LoadingState hardcoverOnly={hardcoverOnly} />}
+          {isRefreshing && (
+            <p aria-live="polite" className={styles.refreshingState} role="status">
+              Refreshing books...
+            </p>
+          )}
+          {error && (
+            <ErrorState
+              actionLabel={catalogue ? 'Refresh' : 'Retry'}
+              message={
+                catalogue
+                  ? 'Unable to refresh books. Showing previously loaded results. Please try again.'
+                  : error
+              }
+              onRetry={refresh}
+            />
+          )}
           {catalogue && (
             <div className={styles.groups}>
               <BookGroup
@@ -32,6 +48,18 @@ function App() {
           )}
         </div>
         <BookFilters hardcoverOnly={hardcoverOnly} onSelect={setHardcoverOnly} />
+        {catalogue && (
+          <div className={styles.refreshActions}>
+            <button
+              className={styles.filterButton}
+              disabled={isLoading}
+              onClick={refresh}
+              type="button"
+            >
+              Refresh books
+            </button>
+          </div>
+        )}
       </main>
     </div>
   )
