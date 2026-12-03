@@ -22,7 +22,7 @@ This repository implements the Bupa Australia Book Owners coding challenge. The 
 
 ## Screenshots
 
-These screenshots were captured from the running local application at `http://127.0.0.1:5173/`, with the catalogue response available through its configured API proxy. The upstream catalogue can change, so the titles and counts shown are a snapshot.
+These screenshots were captured from the current local application at `http://127.0.0.1:5173/` using the deterministic catalogue fixture from the Playwright tests. They show the current **Refresh books** action; the example titles and counts are test data, not live Bupa catalogue data.
 
 **Desktop - 1280 x 900**
 
