@@ -17,6 +17,8 @@ export interface UseBooksResult {
   readonly setHardcoverOnly: (hardcoverOnly: boolean) => void
   readonly retry: () => void
   readonly refresh: () => void
+  readonly searchTerm: string
+  readonly setSearchTerm: (searchTerm: string) => void
 }
 
 const initialState: BooksState = {
@@ -28,6 +30,7 @@ const initialState: BooksState = {
 
 export function useBooks(): UseBooksResult {
   const [state, setState] = useState(initialState)
+  const [searchTerm, setSearchTerm] = useState('')
   const requestId = useRef(0)
   const activeController = useRef<AbortController | null>(null)
 
@@ -101,14 +104,29 @@ export function useBooks(): UseBooksResult {
       : state.snapshot.allBooks
     : null
 
+  const normalizedSearchTerm = searchTerm.trim().toLowerCase()
+
+  const filteredCatalogue = catalogue
+    ? {
+        adults: catalogue.adults.filter((title) =>
+          title.toLowerCase().includes(normalizedSearchTerm),
+        ),
+        children: catalogue.children.filter((title) =>
+          title.toLowerCase().includes(normalizedSearchTerm),
+        ),
+      }
+    : null
+
   return {
     hardcoverOnly: state.hardcoverOnly,
-    catalogue,
+    catalogue: filteredCatalogue,
     isLoading: state.isLoading,
     error: state.error,
     setHardcoverOnly,
     retry: refresh,
     refresh,
+    searchTerm,
+    setSearchTerm,
   }
 }
 
