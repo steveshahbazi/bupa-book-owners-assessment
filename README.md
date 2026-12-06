@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/steveshahbazi/bupa-book-owners-assessment/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/steveshahbazi/bupa-book-owners-assessment/actions/workflows/ci.yml)
 
-A responsive React application backed by an ASP.NET Core API. It retrieves book owners from Bupa, groups their book titles by age category, and supports an optional hardcover-only view.
+A responsive React application backed by an ASP.NET Core API. It retrieves book
+owners from Bupa, groups their book titles by age category, and supports title
+search and an optional hardcover-only view.
 
 > The badge shows the latest GitHub Actions status. A remote workflow run has not been verified for this documentation update.
 
