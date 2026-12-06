@@ -96,6 +96,33 @@ describe('App', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('searches the selected catalogue and shows a search-specific empty state', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(snapshot))
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    expect(await screen.findByText('Pride and Prejudice')).toBeInTheDocument()
+    const searchInput = screen.getByRole('searchbox', { name: 'Search book titles' })
+    await user.type(searchInput, 'hAm')
+
+    expect(screen.getByText('Hamlet')).toBeInTheDocument()
+    expect(screen.queryByText('Pride and Prejudice')).not.toBeInTheDocument()
+    expect(screen.queryByText('The Hobbit')).not.toBeInTheDocument()
+    expect(
+      screen.getByText('No matching books owned by children were found.'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Hardcover only/ }))
+    expect(screen.getByText('Hamlet')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    await user.clear(searchInput)
+    expect(screen.getByText('Hamlet')).toBeInTheDocument()
+    expect(screen.getByText('The Hobbit')).toBeInTheDocument()
+  })
+
   it('shows empty states for empty and partial age groups', async () => {
     const user = userEvent.setup()
     const partialSnapshot = {

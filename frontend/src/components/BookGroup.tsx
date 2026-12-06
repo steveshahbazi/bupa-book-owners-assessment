@@ -8,9 +8,10 @@ interface BookGroupProps {
   readonly ownerGroup: OwnerGroup
   readonly books: readonly string[]
   readonly hardcoverOnly: boolean
+  readonly searchTerm: string
 }
 
-export function BookGroup({ ownerGroup, books, hardcoverOnly }: BookGroupProps) {
+export function BookGroup({ ownerGroup, books, hardcoverOnly, searchTerm }: BookGroupProps) {
   const headingId = useId()
   const heading = `${hardcoverOnly ? 'Hardcover ' : ''}Books owned by ${ownerGroup}`
 
@@ -31,7 +32,7 @@ export function BookGroup({ ownerGroup, books, hardcoverOnly }: BookGroupProps) 
           ))}
         </ul>
       ) : (
-        <EmptyState ownerGroup={ownerGroup} />
+        <EmptyState ownerGroup={ownerGroup} searchTerm={searchTerm} />
       )}
     </section>
   )
