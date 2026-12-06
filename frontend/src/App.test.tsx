@@ -110,9 +110,7 @@ describe('App', () => {
     expect(screen.getByText('Hamlet')).toBeInTheDocument()
     expect(screen.queryByText('Pride and Prejudice')).not.toBeInTheDocument()
     expect(screen.queryByText('The Hobbit')).not.toBeInTheDocument()
-    expect(
-      screen.getByText('No matching books owned by children were found.'),
-    ).toBeInTheDocument()
+    expect(screen.getByText('No matching books owned by children were found.')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Hardcover only/ }))
     expect(screen.getByText('Hamlet')).toBeInTheDocument()
